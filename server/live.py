@@ -406,6 +406,59 @@ def _recheck_archive():
     log(f"Архів перевірено новою методикою: {total} записів, відкинуто {len(bad)}")
 
 
+CAS_TERMS = ["зросла", "загиблих", "загинули", "загинула", "травмованих", "поранених", "постраждалих", "померла", "помер", "тіло"]
+
+
+async def casualty_rescan(client):
+    """Одноразово проходить історію каналів (з 24.02.2022) пошуком Telegram за словами про жертви
+    і додає в архів дописи, що лише оновлюють кількість загиблих/поранених («кількість травмованих зросла до 29»).
+    Раніше такі дописи не збирались, і жертви в статистиці були сильно занижені. Прогрес — у rescan.json."""
+    await RESOLVED.wait()
+    await asyncio.sleep(120)
+    try:
+        st = json.loads(ARCH.meta_get("cas_rescan") or "{}")
+    except Exception:
+        st = {}
+    todo = [c for c in channels if c.lower() not in THREAT_ONLY and c in ENT and not st.get(c)]
+    total, added = len([c for c in channels if c.lower() not in THREAT_ONLY]), 0
+    for ch in todo:
+        got = 0
+        try:
+            seen = set()
+            for term in CAS_TERMS:
+                async for m in client.iter_messages(ENT[ch], search=term, wait_time=1.5):
+                    if m.date < ARCH_FROM:
+                        break
+                    if m.id in seen:
+                        continue
+                    seen.add(m.id)
+                    ev = process_message(m, ch, city_res)
+                    if ev and all(e.get("n") == -99 for e in ev):     # лише нові дописи про жертви; влучання вже в архіві
+                        ARCH.put(ch, m.id, ev, lambda c: rc.CITY_REGION.get(c, ""))
+                        got += 1
+                await asyncio.sleep(2)
+            st[ch] = got if got else -1
+            added += got
+        except FloodWaitError as e:
+            log(f"! жертви {ch}: FloodWait {e.seconds} с")
+            await asyncio.sleep(min(e.seconds, 3600) + 5)
+            continue
+        except Exception as e:
+            st[ch] = -2
+            log(f"! жертви {ch}: {type(e).__name__}: {e}")
+        ARCH.meta_set("cas_rescan", json.dumps(st))
+        ARCH.commit()
+        if got:
+            log(f"Жертви {ch}: +{got} дописів-оновлень")
+        try:
+            (WWW / "rescan.json").write_text(json.dumps({"done": len(st), "total": total, "added": sum(v for v in st.values() if v > 0),
+                                                         "at": datetime.now(KYIV).isoformat(timespec="minutes")}, ensure_ascii=False))
+        except Exception:
+            pass
+        await asyncio.sleep(5)
+    log(f"Жертви: прохід історії завершено, додано {added}")
+
+
 async def backfill(client):
     """Повільно дочитує історію каналів рейтингу (з 24.02.2022) — лише для архіву влучань."""
     await RESOLVED.wait()
@@ -546,6 +599,7 @@ async def main():
              asyncio.create_task(catch_up_loop(client)), asyncio.create_task(fast_poll_loop(client))]
     if ARCH is not None:
         tasks.append(asyncio.create_task(backfill(client)))
+        tasks.append(asyncio.create_task(casualty_rescan(client)))
 
     async def _discover():
         await RESOLVED.wait()
