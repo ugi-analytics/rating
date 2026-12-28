@@ -82,7 +82,11 @@ class Archive:
             for _, ch, mid, _, _ in rows:
                 per[(ch, mid)] = per.get((ch, mid), 0) + 1
             for rowid, ch, mid, c, x in rows:
-                self.db.execute("UPDATE hits SET n=? WHERE rowid=?", (fn(x or "", c, per[(ch, mid)]), rowid))
+                r = fn(x or "", c, per[(ch, mid)])
+                if isinstance(r, tuple):             # (n, k, i) — заодно перераховуємо загиблих і поранених
+                    self.db.execute("UPDATE hits SET n=?, k=?, i=? WHERE rowid=?", (r[0], r[1], r[2], rowid))
+                else:
+                    self.db.execute("UPDATE hits SET n=? WHERE rowid=?", (r, rowid))
             self.db.commit()
         return len(rows)
 
@@ -96,7 +100,7 @@ class Archive:
                 ci[c] = len(cities); cities.append(c)
             if ch not in chi:
                 chi[ch] = len(chans); chans.append(ch)
-            out.append([ci[c], t[:16], chi[ch], mid, k or 0, i or 0, n or 1])
+            out.append([ci[c], t[:16], chi[ch], mid, k or 0, i or 0, 1 if n is None else n])
         return {"cities": cities, "channels": chans, "rows": out}
 
     # --- дочитування історії каналу ---

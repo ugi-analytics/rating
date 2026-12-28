@@ -376,9 +376,14 @@ def _recheck_archive():
     import hashlib
     import inspect
     ver = hashlib.md5((inspect.getsource(rc.classify) + rc.FACT_RE.pattern + rc.TOPIC_RE.pattern).encode()).hexdigest()[:10]
-    hver = hashlib.md5(inspect.getsource(rc.hits_for_city).encode() + str([r.pattern for r in rc.HITS_RES]).encode()).hexdigest()[:10]
+    hver = hashlib.md5(inspect.getsource(rc.hits_for_city).encode() + inspect.getsource(rc.casualties).encode()
+                       + str([r.pattern for r in rc.HITS_RES + rc.KILLED_RES + rc.INJ_RES + [rc.FOLLOW_RE, rc.NEW_RE, rc.CAS_PERIOD_RE]]).encode()).hexdigest()[:10]
     if ARCH.meta_get("hits_ver") != hver:
-        n = ARCH.recount(lambda x, c, nc: rc.hits_for_city(x, city_res[c], nc) if c in city_res else 1)
+        def _fn(x, c, nc):
+            if c not in city_res:
+                return 1
+            return (rc.hits_for_city(x, city_res[c], nc),) + tuple(rc.casualties_for_city(x, city_res[c], nc))
+        n = ARCH.recount(_fn)
         ARCH.meta_set("hits_ver", hver)
         log(f"Архів: перераховано кількість влучань у {n} записах")
     if ARCH.meta_get("classify_ver") == ver:
@@ -494,8 +499,9 @@ async def main():
             if ev:
                 ev[:] = [e for e in ev if _keep(e.get("x") or "", e["c"])]
                 for e in ev:
-                    if "n" not in e and e["c"] in city_res:
+                    if e["c"] in city_res:      # завжди за поточною методикою (влучання, уточнення, жертви)
                         e["n"] = rc.hits_for_city(e.get("x") or "", city_res[e["c"]], len(ev))
+                        e["k"], e["i"] = rc.casualties_for_city(e.get("x") or "", city_res[e["c"]], len(ev))
             if ev:
                 ARCH.put(ch, mid, ev, lambda c: rc.CITY_REGION.get(c, ""))
         ARCH.commit()
