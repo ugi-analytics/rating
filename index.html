@@ -339,10 +339,11 @@ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { a
 // ---------- єдина методика підрахунку ----------
 // Атака = повідомлення про одне місто, між якими менше ATTACK_GAP хвилин (уточнення й повтори з різних каналів).
 // Влучання = скільки ракет/дронів влучило за текстом (найбільше назване число серед повідомлень атаки; без чисел — 1).
-// Уточнення (наслідки, «уже 56 постраждалих») не відкривають нову атаку, а приєднуються до попередньої (до доби).
+// Уточнення (наслідки, «уже 56 постраждалих») не відкривають нову атаку, а приєднуються до попередньої (до 36 год).
+// «Зафіксовано ще одне влучання» додає влучання до тієї ж атаки.
 // Загиблі й поранені — найбільше назване число серед усіх повідомлень атаки про це місто (оновлення не сумуються).
 const ATTACK_GAP = 60;
-const FOLLOW_WINDOW = 24 * 60;   // скільки хвилин після початку атаки уточнення ще належать до неї
+const FOLLOW_WINDOW = 36 * 60;   // скільки хвилин після початку атаки уточнення ще належать до неї
 const kyivStr = ms => new Date(ms).toLocaleString('sv-SE', { timeZone: 'Europe/Kyiv' }).slice(0, 16).replace(' ', 'T');
 const tmin = t => Date.UTC(+t.slice(0, 4), +t.slice(5, 7) - 1, +t.slice(8, 10), +t.slice(11, 13), +t.slice(14, 16)) / 60000;
 let TX = {};                 // тексти повідомлень (останні 100 днів) за ключем канал/номер
@@ -366,10 +367,13 @@ function buildIncidents() {
     arr.forEach(e => {
       const m = tmin(e.t);
       // уточнення («уже 56 постраждалих», наслідки, подяки службам) — до попередньої атаки, якщо вона була протягом доби
-      const follow = e.n === 0 && cur && m - start <= FOLLOW_WINDOW;
-      if (!follow && (!cur || m - last > ATTACK_GAP)) { cur = { city: c, day: e.t.slice(0, 10), t: e.t, msgs: [], k: 0, i: 0, h: 1, ch: new Set() }; list.push(cur); start = m; }
+      // «ще одне влучання» (n < 0) — теж до поточної атаки, але додає влучання
+      const follow = e.n <= 0 && cur && m - start <= FOLLOW_WINDOW;
+      if (!follow && (!cur || m - last > ATTACK_GAP)) { cur = { city: c, day: e.t.slice(0, 10), t: e.t, msgs: [], k: 0, i: 0, h: 1, base: 1, extra: {}, ch: new Set() }; list.push(cur); start = m; }
       cur.msgs.push(e); cur.ch.add(e.ch);
-      if (!follow) { last = m; cur.h = Math.max(cur.h, e.n || 1); }
+      if (e.n < 0) cur.extra[e.ch] = (cur.extra[e.ch] || 0) - e.n;          // кожен канал рахуємо окремо, беремо найбільше — без дублів
+      else if (!follow) { last = m; cur.base = Math.max(cur.base, e.n || 1); }
+      cur.h = cur.base + Math.max(0, ...Object.values(cur.extra));
       if (perMsg[e.ch + '/' + e.id] === 1) { cur.k = Math.max(cur.k, e.k || 0); cur.i = Math.max(cur.i, e.i || 0); }
     });
   });
