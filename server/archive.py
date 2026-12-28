@@ -77,12 +77,14 @@ class Archive:
     def recount(self, fn):
         """Перераховує кількість влучань (n) для всіх записів: fn(text, city, cities_in_post) -> int."""
         with self.lock:
-            rows = self.db.execute("SELECT rowid, ch, id, city, x FROM hits").fetchall()
+            rows = self.db.execute("SELECT rowid, ch, id, city, x, n FROM hits").fetchall()
             per = {}
-            for _, ch, mid, _, _ in rows:
+            for _, ch, mid, _, _, _ in rows:
                 per[(ch, mid)] = per.get((ch, mid), 0) + 1
-            for rowid, ch, mid, c, x in rows:
+            for rowid, ch, mid, c, x, n0 in rows:
                 r = fn(x or "", c, per[(ch, mid)])
+                if n0 == -99 and isinstance(r, tuple):   # допис лише про жертви — таким і лишається
+                    r = (-99,) + tuple(r[1:])
                 if isinstance(r, tuple):             # (n, k, i) — заодно перераховуємо загиблих і поранених
                     self.db.execute("UPDATE hits SET n=?, k=?, i=? WHERE rowid=?", (r[0], r[1], r[2], rowid))
                 else:
@@ -120,7 +122,7 @@ class Archive:
         month = (qs.get("month") or [""])[0][:7]
         with self.lock:
             if month:            # календар: скільки влучань у кожен день місяця
-                sql, a = "SELECT day, COUNT(DISTINCT ch||id||city) FROM hits WHERE day LIKE ?", [month + "%"]
+                sql, a = "SELECT day, COUNT(DISTINCT ch||id||city) FROM hits WHERE day LIKE ? AND IFNULL(n,1) != -99", [month + "%"]
                 if city:
                     sql += " AND city=?"
                     a.append(city)

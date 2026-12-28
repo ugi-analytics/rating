@@ -99,7 +99,7 @@ def upsert(m, ch):
         added = {e["c"] for e in new} - {e["c"] for e in (old or [])}
         if added and notify_q is not None and notify_q.qsize() < 500 and (time.time() - m.date.timestamp()) < NOTIFY_MAX_AGE:
             for e in new:
-                if e["c"] in added:
+                if e["c"] in added and e.get("n") != -99:    # оновлення кількості жертв — без сповіщення
                     notify_q.put_nowait(e)
     # попередження про загрози — лише для свіжих дописів (до 30 хв), кожен допис один раз
     age = time.time() - m.date.timestamp()
@@ -300,8 +300,13 @@ async def resolve_and_join(client):
             log(f"! підписка {ch}: {type(e).__name__}: {e}")
 
 
+DEEP_FIRST = [True]       # перше дочитування після запуску — за 3 доби (щоб нові правила підхопили свіжі дописи)
+
+
 async def catch_up(client):
     boot_from = datetime.now(KYIV) - timedelta(days=BOOT_DAYS)
+    deep_from = datetime.now(KYIV) - timedelta(days=3) if DEEP_FIRST[0] else None
+    DEEP_FIRST[0] = False
     for ch in channels:
         if ch not in ENT:
             continue
@@ -311,7 +316,7 @@ async def catch_up(client):
             async for m in client.iter_messages(ENT[ch]):
                 if last is None and (m.date < boot_from or (ch.lower() in THREAT_ONLY and seen >= 20)):
                     break
-                if last is not None and m.id <= last and seen >= RECHECK:
+                if last is not None and m.id <= last and seen >= RECHECK and not (deep_from and m.date >= deep_from and seen < 400):
                     break
                 seen += 1
                 upsert(m, ch)
@@ -500,7 +505,8 @@ async def main():
                 ev[:] = [e for e in ev if _keep(e.get("x") or "", e["c"])]
                 for e in ev:
                     if e["c"] in city_res:      # завжди за поточною методикою (влучання, уточнення, жертви)
-                        e["n"] = rc.hits_for_city(e.get("x") or "", city_res[e["c"]], len(ev))
+                        if e.get("n") != -99:
+                            e["n"] = rc.hits_for_city(e.get("x") or "", city_res[e["c"]], len(ev))
                         e["k"], e["i"] = rc.casualties_for_city(e.get("x") or "", city_res[e["c"]], len(ev))
             if ev:
                 ARCH.put(ch, mid, ev, lambda c: rc.CITY_REGION.get(c, ""))

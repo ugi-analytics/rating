@@ -60,10 +60,18 @@ def process_message(m, ch, city_res):
     if reg:
         cities = [c for c in cities if rc.CITY_REGION.get(c) == reg]
     t = m.date.astimezone(KYIV).isoformat(timespec="minutes")
+    only_cas = set()
+    if not cities:                        # «Кількість травмованих у Кременчуці зросла до 29» — лише оновлення жертв
+        cities = rc.casualty_update_cities(text, city_res)
+        if reg:
+            cities = [c for c in cities if rc.CITY_REGION.get(c) == reg]
+        only_cas = set(cities)
     out = []
     for c in cities:
         k, i = rc.casualties_for_city(text, city_res[c], len(cities))
-        n = rc.hits_for_city(text, city_res[c], len(cities))
+        if c in only_cas and not (k or i):
+            continue
+        n = -99 if c in only_cas else rc.hits_for_city(text, city_res[c], len(cities))
         out.append({"t": t, "c": c, "ch": ch, "id": m.id, "k": k, "i": i, "n": n, "x": text[:600]})
     return out
 
