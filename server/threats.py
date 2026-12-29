@@ -169,6 +169,10 @@ def _roles(rx, line):
     return roles if found else None
 
 
+# новини про спорт, культуру, нагороди тощо — навіть із назвою міста це не попередження
+NEWS_RE = re.compile(r"змаган|нагород|чемпіонат|турнір|конкурс|фестивал|олімпіад|кубок|медал|концерт|виставк|переможц|спортсмен|"
+                     r"орієнтувальн|учні|школяр|студент|вистав[аи]|прем.?єр|ярмар|свят[оа]|благодійн|урочист", re.I)
+
 _SPLIT = re.compile(r"\n+|(?<=[.!;])\s+")
 
 
@@ -210,7 +214,8 @@ def detect(text, ch, city_res, msg_time):
                 continue
         own = next(((k, n, ic) for k, n, ic, rx in KIND_RES if rx.search(line)), None)
         # тип із попереднього короткого рядка-заголовка («Шахеди:») переносимо лише на короткі рядки списку
-        kind = own or (kind_ctx if len(line) < 80 else None)
+        # тип зі «Шахеди:» вище — лише для рядків-списку («Полтава», «Кременчук → Глобине»), а не для речень-новин
+        kind = own or (kind_ctx if (len(line) < 45 or MOVE_RE.search(line)) and not NEWS_RE.search(line) else None)
         if not own and len(line) >= 80:
             kind_ctx = None
         if not kind:
@@ -235,6 +240,8 @@ def detect(text, ch, city_res, msg_time):
             kind_ctx = kind if len(line) < 120 else None
             continue
         if len(line) > 400:                  # довгий абзац — це новина чи звіт, а не попередження
+            continue
+        if NEWS_RE.search(line) and not MOVE_RE.search(line):
             continue
         if strict and not (MOVE_RE.search(line) or re.search(r"атак|загроз|укритт", line, re.I)):   # ОВА — лише з напрямком руху чи закликом в укриття
             continue
