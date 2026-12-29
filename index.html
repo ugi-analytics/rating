@@ -363,16 +363,17 @@ function buildIncidents() {
   const list = [];
   Object.entries(byCity).forEach(([c, arr]) => {
     arr.sort((a, b) => a.t.localeCompare(b.t));
-    let cur = null, last = -1e9, start = -1e9;
+    let cur = null, last = -1e9, start = -1e9, lastAny = -1e9;
     arr.forEach(e => {
       const m = tmin(e.t);
       // уточнення («уже 56 постраждалих», наслідки, подяки службам) — до попередньої атаки, якщо вона була протягом доби
       // «ще одне влучання» (n < 0) — теж до поточної атаки, але додає влучання
-      const follow = e.n <= 0 && cur && m - start <= FOLLOW_WINDOW;
+      const follow = cur && (e.n === -98 ? m - lastAny <= 240 : e.n <= 0 && m - start <= FOLLOW_WINDOW);
       if (e.n === -99 && !follow) return;   // лише оновлення жертв, а атаки поруч немає — пропускаємо
       if (!follow && (!cur || m - last > ATTACK_GAP)) { cur = { city: c, day: e.t.slice(0, 10), t: e.t, msgs: [], k: 0, i: 0, h: 1, base: 1, extra: {}, ch: new Set() }; list.push(cur); start = m; }
-      cur.msgs.push(e); cur.ch.add(e.ch);
-      if (e.n < 0 && e.n !== -99) { cur.extra[e.ch] = (cur.extra[e.ch] || 0) - e.n; last = Math.max(last, m); }   // кожен канал окремо, беремо найбільше — без дублів
+      cur.msgs.push(e); cur.ch.add(e.ch); lastAny = m;
+      if (e.n === -98) last = m;            // «атака триває» — атака продовжується
+      else if (e.n < 0 && e.n !== -99) { cur.extra[e.ch] = (cur.extra[e.ch] || 0) - e.n; last = Math.max(last, m); }   // кожен канал окремо, беремо найбільше — без дублів
       else if (!follow) { last = m; cur.base = Math.max(cur.base, e.n || 1); }
       cur.h = cur.base + Math.max(0, ...Object.values(cur.extra));
       if (perMsg[e.ch + '/' + e.id] === 1) { cur.k = Math.max(cur.k, e.k || 0); cur.i = Math.max(cur.i, e.i || 0); }

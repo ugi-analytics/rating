@@ -382,7 +382,7 @@ def _recheck_archive():
     import inspect
     ver = hashlib.md5((inspect.getsource(rc.classify) + rc.FACT_RE.pattern + rc.TOPIC_RE.pattern).encode()).hexdigest()[:10]
     hver = hashlib.md5(inspect.getsource(rc.hits_for_city).encode() + inspect.getsource(rc.casualties).encode() + inspect.getsource(rc.is_followup).encode() + inspect.getsource(rc.casualties_for_city).encode()
-                       + str([r.pattern for r in rc.HITS_RES + rc.KILLED_RES + rc.INJ_RES + [rc.FOLLOW_RE, rc.NEW_RE, rc.CAS_PERIOD_RE]]).encode()).hexdigest()[:10]
+                       + str([r.pattern for r in rc.HITS_RES + rc.KILLED_RES + rc.INJ_RES + [rc.FOLLOW_RE, rc.NEW_RE, rc.CAS_PERIOD_RE, rc.STRONG_FOLLOW_RE, rc.ONGOING_RE, rc.MORE_HITS_RE]]).encode()).hexdigest()[:10]
     if ARCH.meta_get("hits_ver") != hver:
         def _fn(x, c, nc):
             if c not in city_res:
